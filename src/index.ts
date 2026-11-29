@@ -1,3 +1,5 @@
+export { Tabs, type TabPage } from "./components/Tabs";
+export { Sheet, ask, confirmBox, alertBox, type DialogButton } from "./components/Sheet";
 export * from "./tokens";
 export * from "./theme";
 export { Panel } from "./components/Panel";
