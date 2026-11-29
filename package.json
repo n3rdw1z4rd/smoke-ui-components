@@ -17,6 +17,9 @@
   ],
   "scripts": {
     "build": "tsdown",
+    "test": "vitest run",
+    "demo": "vite demo",
+    "prepare": "npm run build",
     "clean": "rm -rf dist"
   },
   "keywords": [
@@ -35,7 +38,9 @@
   "devDependencies": {
     "@n3rdw1z4rd/smoke-ui": "^0.4.0",
     "tsdown": "^0.23.7",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   },
   "allowScripts": {
     "fsevents@2.3.3": true
