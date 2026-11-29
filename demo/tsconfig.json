@@ -1,5 +1,5 @@
 {
     "extends": "../tsconfig.json",
     "compilerOptions": { "noEmit": true, "rootDir": "..", "types": ["vite/client"] },
-    "include": ["main.tsx", "../src"]
+    "include": ["main.tsx", "sheets.tsx", "../src"]
 }

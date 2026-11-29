@@ -169,6 +169,39 @@ browser (`npm test`). `npm run demo` serves a page to try them on.
 `npm install github:n3rdw1z4rd/smoke-ui-components#<branch or commit>` works
 too: `prepare` builds `dist/` after the clone.
 
+## Sheets, tabs and dialogs
+
+```tsx
+import { Signal } from "@n3rdw1z4rd/smoke-ui";
+import { Sheet, Tabs, confirmBox } from "@n3rdw1z4rd/smoke-ui-components";
+
+const settingsOpen = new Signal(false);
+document.body.append(
+  <Sheet title="Settings" open={settingsOpen}>
+    <Tabs pages={[
+      { id: "view", label: "View", content: <div>…</div> },
+      { id: "interface", label: "Interface", content: <div>…</div> },
+    ]} />
+  </Sheet>,
+);
+settingsOpen.set(true);
+
+if (await confirmBox("Empty the trash?", "3 documents go for good.", "Empty", "Cancel", true)) { … }
+```
+
+- **`Sheet({ title, open, width? })`**: a titled window over the page, the
+  rest shaded and out of reach (a modal `<dialog>`), open while `open` is
+  true; the ×, Escape or a click on the shade closes it.
+- **`Tabs({ pages, selected? })`**: a strip of tabs over pages, one showing:
+  the one `selected` (a `Signal<string>`) names. Arrow keys, Home and End move
+  along the strip.
+- **`ask(title, text, buttons)`**, **`confirmBox(title, text, ok?, cancel?, danger?)`**,
+  **`alertBox(title, text, ok?)`**: small dialogs in place of the browser's
+  `confirm()` and `alert()`, resolving to the button pressed (Escape: the
+  last, i.e. Cancel). One at a time; a second waits for the first.
+
+`npm run demo` then `/sheets.html` shows them.
+
 ## License
 
 MIT
