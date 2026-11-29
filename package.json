@@ -30,10 +30,10 @@
   "author": "n3rdw1z4rd",
   "license": "MIT",
   "peerDependencies": {
-    "@n3rdw1z4rd/smoke-ui": "^0.3.0"
+    "@n3rdw1z4rd/smoke-ui": "^0.3.0 || ^0.4.0"
   },
   "devDependencies": {
-    "@n3rdw1z4rd/smoke-ui": "^0.3.3",
+    "@n3rdw1z4rd/smoke-ui": "^0.4.0",
     "tsdown": "^0.23.7",
     "typescript": "^6.0.3"
   },
