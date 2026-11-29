@@ -53,6 +53,33 @@ describe('solve', () => {
         expect(rect(s, 'scene').height).toBe(600 - 26 - 150);
     });
 
+    it('makes no dock taller than its content, packing the stack and leaving the rest at the bottom', () => {
+        const heights: Record<string, number> = { palette: 400, scene: 90, model: 200, view: 150 };
+        const s = solve(editor(), host, (id) => heights[id]);
+        expect(rect(s, 'palette')).toEqual({ x: 0, y: 0, width: 220, height: 400 });
+        expect(rect(s, 'scene')).toEqual({ x: 740, y: 0, width: 260, height: 90 });
+        expect(rect(s, 'model')).toEqual({ x: 740, y: 90, width: 260, height: 200 });
+        expect(rect(s, 'view')).toEqual({ x: 740, y: 290, width: 260, height: 150 });
+        // (room left over below: each grows downward, into it)
+        expect([s.docks.get('model')!.grow, s.docks.get('view')!.grow]).toEqual(['bottom', 'bottom']);
+        // the center keeps its full height
+        expect(s.center).toEqual({ x: 220, y: 0, width: 520, height: 600 });
+    });
+
+    it('lets content taller than the room fill it (and scroll), growing upward as before', () => {
+        const heights: Record<string, number> = { scene: 1000, model: 500, view: 500 };
+        const s = solve(editor(), host, (id) => heights[id]);
+        expect(rect(s, 'model').height).toBe(220); // (its size: smaller than its content)
+        expect(rect(s, 'scene')).toEqual({ x: 740, y: 0, width: 260, height: 230 });
+        expect(s.docks.get('model')!.grow).toBe('top');
+    });
+
+    it('makes a top or bottom strip no taller than its content', () => {
+        const s = solve([dock('bar', 'top', 200), dock('side', 'left', 100)], host, (id) => (id === 'bar' ? 60 : undefined));
+        expect(rect(s, 'bar')).toEqual({ x: 0, y: 0, width: 1000, height: 60 });
+        expect(s.center).toEqual({ x: 100, y: 60, width: 900, height: 540 });
+    });
+
     it('keeps the center at least CENTER_MIN wide', () => {
         const s = solve([dock('a', 'left', 600), dock('b', 'right', 600)], host);
         expect(s.center.width).toBe(120);

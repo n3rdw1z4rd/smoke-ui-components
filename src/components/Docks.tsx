@@ -17,7 +17,7 @@ export const Dock = ({ id, title, children }: { id: string; title: string; child
             <span className="smoke-dock-name">{title}</span>
             <button className="smoke-dock-fold" type="button" aria-label={`Fold ${title}`} />
         </header>
-        <div className="smoke-dock-body">{children}</div>
+        <div className="smoke-dock-body"><div className="smoke-dock-content">{children}</div></div>
     </section>
 );
 
@@ -84,7 +84,7 @@ export const DockHost = ({ layout, center, children, stackBelow = 700 }: {
         }
         if (!width || !height) return;
 
-        solved = solve(state, { x: 0, y: 0, width, height });
+        solved = solve(state, { x: 0, y: 0, width, height }, naturalHeight);
         place(center, solved.center);
         for (const [id, p] of parts) {
             const s = solved.docks.get(id)!;
@@ -101,9 +101,20 @@ export const DockHost = ({ layout, center, children, stackBelow = 700 }: {
         }
     };
 
+    /** how tall a dock's content wants it: its content, its title and its border */
+    const naturalHeight = (id: string) => {
+        const content = parts.get(id)?.element.querySelector<HTMLElement>(".smoke-dock-content");
+        return content ? content.offsetHeight + TITLE_HEIGHT + 1 : undefined;
+    };
+
     const unsubscribe = layout.state.subscribe(() => relayout());
+    // (the host resizing, or a dock's content growing or shrinking)
     const observer = new ResizeObserver(() => relayout());
     observer.observe(host);
+    for (const p of parts.values()) {
+        const content = p.element.querySelector(".smoke-dock-content");
+        if (content) observer.observe(content);
+    }
     onCleanup(host, () => { unsubscribe(); observer.disconnect(); });
 
     // folding: the title's button, or a double-click on the title
@@ -136,7 +147,8 @@ export const DockHost = ({ layout, center, children, stackBelow = 700 }: {
         const axis = axisOf(d.edge);
         const grow = s.grow;
         // what it is now across its edge (folded: nothing, or its title)
-        const base = d.collapsed ? (axis === "x" ? 0 : TITLE_HEIGHT) : d.size;
+        // (as it's shown: a dock with less content than its size is only as tall as that)
+        const base = d.collapsed ? (axis === "x" ? 0 : TITLE_HEIGHT) : axis === "x" ? s.rect.width : s.rect.height;
         const limit = (axis === "x" ? solved.host.width : solved.host.height) - CENTER_MIN;
         const sign = grow === "left" || grow === "top" ? -1 : 1;
         const start = axis === "x" ? e.clientX : e.clientY;

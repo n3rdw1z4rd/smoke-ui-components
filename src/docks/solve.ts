@@ -69,19 +69,25 @@ export function childrenOf(docks: DockState[], id: string | null): DockState[] {
     return docks.filter((d) => d.anchor === id);
 }
 
-/** how much a dock takes along `axis` itself: its size across its edge (collapsed: 0, or its title), else nothing */
-function own(d: DockState, axis: 'x' | 'y'): number {
+/**
+ * How tall each dock's content wants it (with its title), px; undefined: as tall as it's given.
+ * A dock is never taller than that.
+ */
+export type NaturalHeight = (id: string) => number | undefined;
+
+/** how much a dock takes along `axis` itself: its size across its edge (collapsed: 0, or its title; never taller than its content), else nothing */
+function own(d: DockState, axis: 'x' | 'y', natural: NaturalHeight): number {
     if (axisOf(d.edge) !== axis) return 0;
     if (d.collapsed) return axis === 'x' ? 0 : TITLE_HEIGHT;
-    return d.size;
+    return axis === 'y' ? Math.min(d.size, Math.max(TITLE_HEIGHT, natural(d.id) ?? Infinity)) : d.size;
 }
 
 /** how much a dock takes along `axis` with the docks anchored to it */
-function need(docks: DockState[], d: DockState, axis: 'x' | 'y'): number {
-    let n = own(d, axis);
+function need(docks: DockState[], d: DockState, axis: 'x' | 'y', natural: NaturalHeight): number {
+    let n = own(d, axis, natural);
     for (const c of childrenOf(docks, d.id)) {
         // (docks along this axis add up; ones the other way sit beside it, sharing it)
-        n = axisOf(c.edge) === axis ? n + need(docks, c, axis) : Math.max(n, need(docks, c, axis));
+        n = axisOf(c.edge) === axis ? n + need(docks, c, axis, natural) : Math.max(n, need(docks, c, axis, natural));
     }
     return n;
 }
@@ -96,29 +102,67 @@ function carve(rect: Rect, edge: Edge, t: number): Rect {
     }
 }
 
-/** Lays the docks out in `host`. */
-export function solve(docks: DockState[], host: Rect): Solved {
+/**
+ * Lays the docks out in `host`. `natural` says how tall each dock's content wants it: no dock is
+ * taller, and the docks stacked over and under one pack against it, the room left over going to
+ * the bottom.
+ */
+export function solve(docks: DockState[], host: Rect, natural: NaturalHeight = () => undefined): Solved {
     const placed = new Map<string, PlacedDock>();
     const free = { ...host };
+    const needOf = (d: DockState, axis: 'x' | 'y') => need(docks, d, axis, natural);
 
     const place = (d: DockState, slice: Rect, grow: Edge, folded: boolean) => {
         const rest = { ...slice };
         const kids = childrenOf(docks, d.id);
-        // (the last anchored on a side is the outermost: cut first)
-        for (const c of [...kids].reverse()) {
-            const axis = axisOf(c.edge);
-            // the dock keeps at least its own size along its axis, or its title bar the other way
-            const keep = axisOf(d.edge) === axis ? own(d, axis) : TITLE_HEIGHT;
-            const t = Math.max(0, Math.min(need(docks, c, axis), extent(rest, axis) - keep));
+        const fold = folded || d.collapsed;
+
+        // beside it (left and right): strips as tall as it all, the last anchored the outermost
+        for (const c of kids.filter((k) => axisOf(k.edge) === 'x').reverse()) {
+            // the dock keeps at least its own width if it has one, else room for its title
+            const keep = axisOf(d.edge) === 'x' ? own(d, 'x', natural) : TITLE_HEIGHT;
+            const t = Math.max(0, Math.min(needOf(c, 'x'), rest.width - keep));
             // a dock grows into what it's anchored to if that fills its way; else as that one grows
-            const g = axisOf(d.edge) !== axis ? opposite(c.edge) : grow;
-            place(c, carve(rest, c.edge, t), g, folded || d.collapsed);
+            place(c, carve(rest, c.edge, t), axisOf(d.edge) !== 'x' ? opposite(c.edge) : grow, fold);
         }
-        const hidden = rest.width < 1 || rest.height < 1;
-        const p: PlacedDock = { state: d, rect: rest, slice, grow, hidden };
+
+        // over and under it: stacked against it; short of room, the innermost give way first
+        const ys = kids.filter((k) => axisOf(k.edge) === 'y');
+        const heights = new Map<string, number>();
+        let room = rest.height - (axisOf(d.edge) === 'y' ? own(d, 'y', natural) : TITLE_HEIGHT);
+        for (const c of [...ys].reverse()) {
+            const t = Math.max(0, Math.min(needOf(c, 'y'), room));
+            heights.set(c.id, t);
+            room -= t;
+        }
+        const stacked = [...heights.values()].reduce((a, b) => a + b, 0);
+        // its own height: fixed, or (filling) what's left, but no taller than its content
+        let height = rest.height - stacked;
+        if (axisOf(d.edge) !== 'y') height = Math.min(height, Math.max(TITLE_HEIGHT, natural(d.id) ?? Infinity));
+        const gap = rest.height - stacked - height >= 1;
+        // with room left over (at the bottom), each grows downward, pushing the ones below into it
+        const growY = (c: DockState): Edge => (axisOf(d.edge) === 'y' ? grow : gap ? 'bottom' : opposite(c.edge));
+
+        // top to bottom: the ones over it (outermost first), it, the ones under it (innermost first)
+        let y = rest.y;
+        for (const c of ys.filter((k) => k.edge === 'top').reverse()) {
+            const h = heights.get(c.id)!;
+            place(c, { x: rest.x, y, width: rest.width, height: h }, growY(c), fold);
+            y += h;
+        }
+        const rect = { x: rest.x, y, width: rest.width, height };
+        y += height;
+        for (const c of ys.filter((k) => k.edge === 'bottom')) {
+            const h = heights.get(c.id)!;
+            place(c, { x: rest.x, y, width: rest.width, height: h }, growY(c), fold);
+            y += h;
+        }
+
+        const hidden = rect.width < 1 || rect.height < 1;
+        const p: PlacedDock = { state: d, rect, slice, grow, hidden };
         if (d.collapsed && axisOf(d.edge) === 'x' && !folded && slice.height >= HANDLE.along) {
             // (on the line it folded to, midway along its column, sticking out the way it grows)
-            const x = grow === 'left' ? rest.x - HANDLE.across : rest.x + rest.width;
+            const x = grow === 'left' ? rect.x - HANDLE.across : rect.x + rect.width;
             p.handle = { x, y: slice.y + (slice.height - HANDLE.along) / 2, width: HANDLE.across, height: HANDLE.along };
         }
         placed.set(d.id, p);
@@ -126,7 +170,7 @@ export function solve(docks: DockState[], host: Rect): Solved {
 
     for (const r of childrenOf(docks, null)) {
         const axis = axisOf(r.edge);
-        const t = Math.max(0, Math.min(need(docks, r, axis), extent(free, axis) - CENTER_MIN));
+        const t = Math.max(0, Math.min(needOf(r, axis), extent(free, axis) - CENTER_MIN));
         place(r, carve(free, r.edge, t), opposite(r.edge), false);
     }
 

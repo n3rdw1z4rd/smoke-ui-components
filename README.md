@@ -136,8 +136,12 @@ docks and `center` are placed inside it.
   that dock's space: under it, as wide as it; beside it, as tall. Each dock
   has one `size`, across its edge; the other way it fills what it's given.
   Docks follow what they're anchored to as it's resized or moved.
-- **Resizing.** Drag the border on the side a dock grows from (into the
-  center, or into the dock it's stacked on).
+- **No taller than their content.** A dock is never taller than what's in it
+  (it scrolls when it's given less). Docks stacked over and under one pack
+  against it, and any room left over goes to the bottom of their column.
+- **Resizing.** Drag the border on the side a dock grows from: into the
+  center, or, stacked in a column, its bottom (pushing the docks below it into
+  the room left over), or its top when the column is full.
 - **Folding.** Drag a border past the dock's smallest size, click the
   title's button, or double-click the title. A dock on a left or right edge
   folds to a small handle midway along that edge (click it to open the dock
