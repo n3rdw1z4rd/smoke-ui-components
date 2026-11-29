@@ -1,7 +1,7 @@
 # @n3rdw1z4rd/smoke-ui-components
 
 A small set of convenience components — `Panel`, `Row`, `Slider`,
-`Checkbox`, `Vec3Group`, and docks (`DockHost`, `Dock`) — for
+`Checkbox`, `Vec3Group`, and dock windows (`DockHost`, `Dock`) — for
 [`@n3rdw1z4rd/smoke-ui`](https://www.npmjs.com/package/@n3rdw1z4rd/smoke-ui),
 themeable via CSS custom properties.
 
@@ -106,17 +106,17 @@ setTheme({ accent: "#22cc88" }, someContainerElement);
 
 ## Docks
 
-Panels anchored to the edges of the screen or of each other, around the
-app's main view, resized, folded and moved by dragging, the layout kept in
-the browser.
+Free-floating windows over the app's main view, moved and resized by
+dragging, their edges snapping to the screen's and each other's, the layout
+kept in the browser.
 
 ```tsx
-import { Dock, DockHost, DockLayout } from "@n3rdw1z4rd/smoke-ui-components";
+import { Dock, DockHost, DockLayout, HOST } from "@n3rdw1z4rd/smoke-ui-components";
 
 const layout = new DockLayout("my-app.layout", [
-  { id: "palette", edge: "left", size: 220 },
-  { id: "scene", edge: "right", size: 260 },
-  { id: "model", anchor: "scene", edge: "bottom", size: 220 },
+  { id: "palette", width: 220, left: HOST, top: HOST },
+  { id: "scene", width: 260, right: HOST, top: HOST },
+  { id: "model", width: 260, right: HOST, below: "scene" },
 ]);
 
 document.body.append(
@@ -128,35 +128,41 @@ document.body.append(
 );
 ```
 
-Give the host a size (e.g. `flex: 1` in a column, or a fixed height): the
-docks and `center` are placed inside it.
+Give the host a size (e.g. `flex: 1` in a column, or a fixed height):
+`center` fills it, and the windows float over it.
 
-- **Anchors.** A dock on a host edge is a strip along it (the first one
-  listed nearest the edge). A dock on another dock's edge takes a slice of
-  that dock's space: under it, as wide as it; beside it, as tall. Each dock
-  has one `size`, across its edge; the other way it fills what it's given.
-  Docks follow what they're anchored to as it's resized or moved.
-- **Resizing.** Drag the border on the side a dock grows from (into the
-  center, or into the dock it's stacked on).
-- **Folding.** Drag a border past the dock's smallest size, click the
-  title's button, or double-click the title. A dock on a left or right edge
-  folds to a small handle midway along that edge (click it to open the dock
-  as it was, or drag it out); one on a top or bottom edge folds to its title.
-- **Moving.** Drag a dock by its title onto an edge of the screen or of
-  another dock: a preview shows where it would go (Escape cancels). Docks
-  anchored to it come along if it's all that holds them; ones that also lie
-  against the screen's border or another dock stay, the first taking its
-  place.
+- **Where a window starts**: a `width`, and on each axis either a place
+  (`x`, `y`) or a snap: its `left`, `right`, `top` or `bottom` on the same
+  edge of the host (`HOST`) or of another window, or `rightOf`, `leftOf`,
+  `below`, `above` another window. `height` is the most it may be; by
+  default, as tall as its content.
+- **Moving.** Drag a window by its title, or by any part of it that isn't a
+  control (a button, input, link, label, canvas, or anything marked
+  `data-dock-nodrag`). It moves freely; an edge that comes within
+  `SNAP_DISTANCE` (10px) of the screen's edge or another window's snaps to
+  it, with a line showing where. Escape puts it back.
+- **Snapped windows follow** what they're snapped to: as it moves, resizes,
+  rolls up, or as the screen resizes (a window on the right edge stays on the
+  right). Moving a window takes along the windows held only by it; ones also
+  held by the screen or by another window stay, let go of it.
+- **Resizing** from any edge or corner. A dragged edge snaps too; a window
+  snapped beside the edge dragged gives way (its far edge stays), and the ones
+  under it follow. No window is taller than its content: it scrolls when it's
+  given less.
+- **Rolling up**: the button in the title rolls a window up to its title bar
+  (the title always shows); the windows under it move up.
+- **Looks**: slightly see-through, with the last window touched brought to
+  the front and outlined, and the one moving highlighted.
 - **Kept** in `localStorage` under the key given (`null`: not kept);
   `layout.reset()` goes back to the defaults. A kept layout that no longer
-  fits the app's docks gives way to the defaults.
-- **Phones.** Narrower than `stackBelow` px (700 by default), the docks stack
-  under the center (`--smoke-docks-center-height` tall, 55vh by default), and
-  a tap on a title folds them.
+  fits the app's windows gives way to the defaults.
+- **Phones.** Narrower than `stackBelow` px (700 by default), the windows
+  stack under the center (`--smoke-docks-center-height` tall, 55vh by
+  default), and a tap on a title rolls one up.
 
-The layout logic is plain functions (`solve`, `moveDock`, `dropTargetAt`) on
-plain data (`DockState[]`), tested without a browser (`npm test`).
-`npm run demo` serves a page to try them on.
+The layout logic is plain functions (`resolve`, `moveWindow`,
+`resizeWindow`, `groupOf`) on plain data (`DockState[]`), tested without a
+browser (`npm test`). `npm run demo` serves a page to try them on.
 
 ## Using it before a release
 

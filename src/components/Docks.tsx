@@ -1,31 +1,39 @@
 import { onCleanup } from "@n3rdw1z4rd/smoke-ui";
 import { DockLayout } from "../docks/layout";
-import {
-    axisOf, CENTER_MIN, dropPreview, dropTargetAt, MIN_SIZE, solve, TITLE_HEIGHT,
-    type DockState, type DropTarget, type Edge, type Rect, type Solved,
-} from "../docks/solve";
+import { moveWindow, resizeWindow, resolve, TITLE_HEIGHT, type Dragged, type Edges, type Rect } from "../docks/windows";
 import { COLOR_ACCENT, COLOR_BG, COLOR_BG_ELEVATED, COLOR_BORDER, COLOR_FG, COLOR_FG_MUTED, FONT_MONO, FONT_SIZE_SM } from "../tokens";
 
+/** the resize grips around a window: its edges and corners */
+const GRIPS: [string, Edges][] = [
+    ["n", { top: true }], ["s", { bottom: true }], ["w", { left: true }], ["e", { right: true }],
+    ["nw", { top: true, left: true }], ["ne", { top: true, right: true }], ["sw", { bottom: true, left: true }], ["se", { bottom: true, right: true }],
+];
+
 /**
- * A dock: a titled panel for a DockHost. `id` names it in the host's DockLayout. Its title bar
- * moves it (drag it onto an edge of the screen or of another dock), and folds it (the button, or a
- * double-click).
+ * A dock window: a titled panel for a DockHost; `id` names it in the host's DockLayout. Drag it by
+ * its title or any empty part of it to move it; its edges and corners resize it; the button in
+ * its title rolls it up to its title bar.
  */
 export const Dock = ({ id, title, children }: { id: string; title: string; children?: any }) => (
     <section className="smoke-dock" data-dock-id={id}>
-        <header className="smoke-dock-title" title="Drag to move; double-click to fold">
+        <header className="smoke-dock-title">
             <span className="smoke-dock-name">{title}</span>
-            <button className="smoke-dock-fold" type="button" aria-label={`Fold ${title}`} />
+            <button className="smoke-dock-fold" type="button" aria-label={`Roll up ${title}`} title="Roll up / down" />
         </header>
-        <div className="smoke-dock-body">{children}</div>
+        <div className="smoke-dock-body"><div className="smoke-dock-content">{children}</div></div>
+        {GRIPS.map(([name]) => <div className={`smoke-dock-grip smoke-dock-grip-${name}`} data-grip={name} />)}
     </section>
 );
 
+/** what a pointer on a window may land on without that starting a move */
+const WIDGETS = "button, input, select, textarea, a, label, summary, canvas, [contenteditable], [data-dock-nodrag], .smoke-dock-grip";
+
 /**
- * Lays out its Docks (children) by `layout`: on the edges of the host and of each other, with
- * `center` (the app's main view) in what's left. Borders between docks resize them by dragging;
- * dragging one past its smallest folds it. Narrower than `stackBelow` px (a phone), the docks
- * stack under the center instead, and only fold.
+ * Lays its Docks (children) over `center` (the app's main view, which fills the host) by
+ * `layout`: free windows whose edges snap to the host's and each other's, moved by their title
+ * or any empty part of them, resized by their edges and corners, and rolled up by the button in
+ * their title. The last one touched comes to the front, outlined. Narrower than `stackBelow` px
+ * (a phone), they stack under the center instead, and a tap on a title rolls one up.
  */
 export const DockHost = ({ layout, center, children, stackBelow = 700 }: {
     layout: DockLayout; center: HTMLElement; children?: any; stackBelow?: number;
@@ -34,168 +42,136 @@ export const DockHost = ({ layout, center, children, stackBelow = 700 }: {
     const docks = (Array.isArray(children) ? children.flat(Infinity) : [children])
         .filter((c: unknown): c is HTMLElement => c instanceof HTMLElement && !!c.dataset.dockId);
     const known = new Set(layout.state.get().map((d) => d.id));
-    for (const d of docks) if (!known.has(d.dataset.dockId!)) throw new Error(`DockHost: no dock "${d.dataset.dockId}" in the layout`);
+    for (const d of docks) if (!known.has(d.dataset.dockId!)) throw new Error(`DockHost: no window "${d.dataset.dockId}" in the layout`);
 
     const host = <div className="smoke-docks" /> as HTMLElement;
-    const preview = <div className="smoke-dock-preview" /> as HTMLElement;
+    const guideX = <div className="smoke-dock-guide smoke-dock-guide-x" /> as HTMLElement;
+    const guideY = <div className="smoke-dock-guide smoke-dock-guide-y" /> as HTMLElement;
     center.classList.add("smoke-docks-center");
-    host.append(center, ...docks);
+    host.append(center, ...docks, guideX, guideY);
 
-    /** per dock: its element, border and handle */
-    const parts = new Map(docks.map((element) => {
-        const id = element.dataset.dockId!;
-        const border = <div className="smoke-dock-border" data-dock-id={id} /> as HTMLElement;
-        const handle = <div className="smoke-dock-handle" data-dock-id={id} title={`Open ${element.querySelector(".smoke-dock-name")?.textContent ?? id}`} /> as HTMLElement;
-        host.append(border, handle);
-        return [id, { element, border, handle }];
-    }));
-    host.append(preview);
-
-    let solved: Solved = solve(layout.state.get(), { x: 0, y: 0, width: 1, height: 1 });
+    const elements = new Map(docks.map((el) => [el.dataset.dockId!, el]));
+    /** back to front */
+    const order = docks.map((el) => el.dataset.dockId!);
+    let rects = new Map<string, Rect>();
     let stacked = false;
 
-    const place = (el: HTMLElement, r: Rect | null, display = "") => {
-        el.style.display = r ? display : "none";
-        if (!r) return;
-        el.style.left = `${r.x}px`; el.style.top = `${r.y}px`;
-        el.style.width = `${r.width}px`; el.style.height = `${r.height}px`;
+    const hostRect = (): Rect => ({ x: 0, y: 0, width: host.clientWidth, height: host.clientHeight });
+    /** how tall a window's content wants it: its content, its title and its border */
+    const naturalHeight = (id: string) => {
+        const content = elements.get(id)?.querySelector<HTMLElement>(".smoke-dock-content");
+        return content ? content.offsetHeight + TITLE_HEIGHT + 1 : undefined;
     };
 
     const relayout = () => {
-        const width = host.clientWidth, height = host.clientHeight;
         const state = layout.state.get();
+        const { width, height } = hostRect();
         stacked = width > 0 && width < stackBelow;
         host.classList.toggle("smoke-docks-stacked", stacked);
 
+        for (const d of state) {
+            const el = elements.get(d.id);
+            if (!el) continue;
+            el.classList.toggle("smoke-dock-folded", d.collapsed);
+            const fold = el.querySelector(".smoke-dock-fold");
+            if (fold) fold.textContent = d.collapsed ? "▸" : "▾";
+        }
+
         if (stacked) {
-            // in order: the center, then each dock followed by the ones anchored to it
-            const order: string[] = [];
-            const visit = (anchor: string | null) => { for (const d of state) if (d.anchor === anchor) { order.push(d.id); visit(d.id); } };
-            visit(null);
-            center.style.cssText = "";
-            for (const [id, p] of parts) {
-                const d = state.find((s) => s.id === id)!;
-                p.element.style.cssText = `order: ${order.indexOf(id) + 1}`;
-                p.element.classList.toggle("smoke-dock-folded", d.collapsed);
-                p.border.style.display = p.handle.style.display = "none";
-                setFold(p.element, d, "title");
-            }
+            for (const [id, el] of elements) el.style.cssText = `order: ${state.findIndex((d) => d.id === id) + 1}`;
             return;
         }
         if (!width || !height) return;
 
-        solved = solve(state, { x: 0, y: 0, width, height });
-        place(center, solved.center);
-        for (const [id, p] of parts) {
-            const s = solved.docks.get(id)!;
-            const d = s.state;
-            const toHandle = d.collapsed && axisOf(d.edge) === "x";
-            p.element.style.order = "";
-            place(p.element, s.hidden || toHandle ? null : s.rect);
-            p.element.classList.toggle("smoke-dock-folded", d.collapsed);
-            setFold(p.element, d, axisOf(d.edge) === "x" ? "handle" : "title");
-            place(p.handle, s.handle ?? null);
-            if (s.handle) p.handle.dataset.grow = s.grow;
-            place(p.border, s.hidden || toHandle ? null : borderRect(s.rect, s.grow));
-            p.border.dataset.axis = axisOf(s.grow);
+        rects = resolve(state, hostRect(), naturalHeight);
+        for (const [id, el] of elements) {
+            const r = rects.get(id);
+            if (!r) continue;
+            el.style.cssText = `left: ${r.x}px; top: ${r.y}px; width: ${r.width}px; height: ${r.height}px; z-index: ${10 + order.indexOf(id)}`;
         }
     };
 
     const unsubscribe = layout.state.subscribe(() => relayout());
+    // (the host resizing, or a window's content growing or shrinking)
     const observer = new ResizeObserver(() => relayout());
     observer.observe(host);
+    for (const el of elements.values()) {
+        const content = el.querySelector(".smoke-dock-content");
+        if (content) observer.observe(content);
+    }
     onCleanup(host, () => { unsubscribe(); observer.disconnect(); });
 
-    // folding: the title's button, or a double-click on the title
-    // (stacked, on a phone: a tap on the title)
+    /** brings window `id` to the front, outlined as the one in use */
+    const focus = (id: string) => {
+        order.splice(order.indexOf(id), 1);
+        order.push(id);
+        for (const [other, el] of elements) el.classList.toggle("smoke-dock-active", other === id);
+        relayout();
+    };
+
+    const showGuides = (guides: Dragged["guides"]) => {
+        const x = guides.find((g) => g.axis === "x"), y = guides.find((g) => g.axis === "y");
+        guideX.style.display = x ? "block" : "none";
+        if (x) guideX.style.left = `${x.at}px`;
+        guideY.style.display = y ? "block" : "none";
+        if (y) guideY.style.top = `${y.at}px`;
+    };
+
+    // rolling up: the title's button, or (stacked, on a phone) a tap on the title
     host.addEventListener("click", (e) => {
         const target = e.target as HTMLElement;
         const button = target.closest(".smoke-dock-fold") ?? (stacked ? target.closest(".smoke-dock-title") : null);
         const id = button?.closest<HTMLElement>(".smoke-dock")?.dataset.dockId;
         if (id) layout.toggle(id);
     });
-    host.addEventListener("dblclick", (e) => {
-        const title = (e.target as HTMLElement).closest(".smoke-dock-title");
-        const id = title?.closest<HTMLElement>(".smoke-dock")?.dataset.dockId;
-        if (id && !stacked && !(e.target as HTMLElement).closest(".smoke-dock-fold")) layout.toggle(id);
-    });
 
-    // resizing: a border, or a folded dock's handle (a click opens it)
     host.addEventListener("pointerdown", (e) => {
         const target = e.target as HTMLElement;
-        const grip = target.closest<HTMLElement>(".smoke-dock-border, .smoke-dock-handle");
-        if (grip && !stacked && e.button === 0) { resize(e, grip.dataset.dockId!, grip.classList.contains("smoke-dock-handle")); return; }
-        const title = target.closest<HTMLElement>(".smoke-dock-title");
-        if (title && !stacked && e.button === 0 && !target.closest(".smoke-dock-fold")) move(e, title.closest<HTMLElement>(".smoke-dock")!.dataset.dockId!);
+        const dock = target.closest<HTMLElement>(".smoke-dock");
+        if (!dock || stacked) return;
+        const id = dock.dataset.dockId!;
+        focus(id);
+        if (e.button !== 0) return;
+
+        const grip = target.closest<HTMLElement>(".smoke-dock-grip");
+        if (grip) { drag(e, id, GRIPS.find(([n]) => n === grip.dataset.grip)![1]); return; }
+        if (target.closest(WIDGETS) || onScrollbar(e, target)) return;
+        drag(e, id, null);
     });
 
-    const resize = (e: PointerEvent, id: string, fromHandle: boolean) => {
-        e.preventDefault();
-        const s = solved.docks.get(id)!;
-        const d = s.state;
-        const axis = axisOf(d.edge);
-        const grow = s.grow;
-        // what it is now across its edge (folded: nothing, or its title)
-        const base = d.collapsed ? (axis === "x" ? 0 : TITLE_HEIGHT) : d.size;
-        const limit = (axis === "x" ? solved.host.width : solved.host.height) - CENTER_MIN;
-        const sign = grow === "left" || grow === "top" ? -1 : 1;
-        const start = axis === "x" ? e.clientX : e.clientY;
-        let moved = 0;
+    /** a move (edges: null) or a resize, from where the window is now; Escape puts it back */
+    const drag = (e: PointerEvent, id: string, edges: Edges | null) => {
         const el = e.target as HTMLElement;
-        el.setPointerCapture(e.pointerId);
-        host.classList.add(axis === "x" ? "smoke-docks-resizing-x" : "smoke-docks-resizing-y");
-
-        const onMove = (m: PointerEvent) => {
-            const delta = ((axis === "x" ? m.clientX : m.clientY) - start) * sign;
-            moved = Math.max(moved, Math.abs(delta));
-            const size = base + delta;
-            // (folded, it keeps the size it had, to open as it was)
-            if (size < MIN_SIZE / 2) layout.update(id, { collapsed: true, size: d.size });
-            else layout.update(id, { collapsed: false, size: Math.round(Math.min(limit, Math.max(MIN_SIZE, size))) });
-        };
-        const onUp = () => {
-            el.removeEventListener("pointermove", onMove);
-            el.removeEventListener("pointerup", onUp);
-            el.removeEventListener("pointercancel", onUp);
-            host.classList.remove("smoke-docks-resizing-x", "smoke-docks-resizing-y");
-            // (a click on a handle opens the dock as it was)
-            if (fromHandle && moved < 4) layout.update(id, { collapsed: false });
-        };
-        el.addEventListener("pointermove", onMove);
-        el.addEventListener("pointerup", onUp);
-        el.addEventListener("pointercancel", onUp);
-    };
-
-    // moving: drag a title onto an edge of the screen or of another dock (Escape cancels)
-    const move = (e: PointerEvent, id: string) => {
-        const el = e.target as HTMLElement;
+        const before = layout.state.get();
+        const startRects = new Map(rects);
         const sx = e.clientX, sy = e.clientY;
-        let dragging = false;
-        let target: DropTarget | null = null;
-        const dock = parts.get(id)!.element;
+        let started = !!edges;
+        const dock = elements.get(id)!;
+        if (edges) e.preventDefault();
         el.setPointerCapture(e.pointerId);
 
-        const at = (m: PointerEvent) => {
-            const r = host.getBoundingClientRect();
-            return [m.clientX - r.left, m.clientY - r.top];
-        };
         const onMove = (m: PointerEvent) => {
-            if (!dragging && Math.hypot(m.clientX - sx, m.clientY - sy) < 5) return;
-            dragging = true;
+            const dx = m.clientX - sx, dy = m.clientY - sy;
+            // (a move starts once the pointer has gone a little way: a click stays a click)
+            if (!started && Math.hypot(dx, dy) < 4) return;
+            if (!started) { started = true; window.getSelection()?.removeAllRanges(); }
             dock.classList.add("smoke-dock-moving");
-            const [x, y] = at(m);
-            target = dropTargetAt(layout.state.get(), solved, id, x, y);
-            const size = solved.docks.get(id)?.state.size ?? 240;
-            place(preview, target && dropPreview(solved, target, size), "block");
+            host.classList.add("smoke-docks-dragging");
+            const done = edges
+                ? resizeWindow(before, startRects, hostRect(), id, edges, dx, dy)
+                : moveWindow(before, startRects, hostRect(), id, dx, dy);
+            showGuides(done.guides);
+            layout.state.set(done.docks);
         };
-        const end = (drop: boolean) => {
+        const end = (keep: boolean) => {
             el.removeEventListener("pointermove", onMove);
             el.removeEventListener("pointerup", onUp);
             el.removeEventListener("pointercancel", onCancel);
             window.removeEventListener("keydown", onKey, true);
             dock.classList.remove("smoke-dock-moving");
-            place(preview, null);
-            if (drop && dragging && target) layout.move(id, target, solved);
+            host.classList.remove("smoke-docks-dragging");
+            showGuides([]);
+            if (!keep && started) layout.state.set(before);
         };
         const onUp = () => end(true);
         const onCancel = () => end(false);
@@ -215,23 +191,11 @@ export const DockHost = ({ layout, center, children, stackBelow = 700 }: {
     return host;
 };
 
-/** the fold button's arrow: toward where it folds (a handle on its edge, or up to its title) */
-function setFold(dock: HTMLElement, d: DockState, to: "handle" | "title") {
-    const button = dock.querySelector<HTMLElement>(".smoke-dock-fold");
-    if (!button) return;
-    const arrows: Record<Edge, string> = { left: "‹", right: "›", top: "▴", bottom: "▾" };
-    button.textContent = to === "handle" ? arrows[d.edge] : d.collapsed ? "▸" : "▾";
-}
-
-/** the grab strip on a dock's growing side */
-function borderRect(r: Rect, grow: Edge): Rect {
-    const t = 6;
-    switch (grow) {
-        case "left": return { x: r.x - t / 2, y: r.y, width: t, height: r.height };
-        case "right": return { x: r.x + r.width - t / 2, y: r.y, width: t, height: r.height };
-        case "top": return { x: r.x, y: r.y - t / 2, width: r.width, height: t };
-        case "bottom": return { x: r.x, y: r.y + r.height - t / 2, width: r.width, height: t };
-    }
+/** whether a pointer is on an element's own scrollbar */
+function onScrollbar(e: PointerEvent, el: HTMLElement): boolean {
+    const r = el.getBoundingClientRect();
+    return (el.offsetWidth - el.clientWidth > 0 && e.clientX > r.left + el.clientLeft + el.clientWidth)
+        || (el.offsetHeight - el.clientHeight > 0 && e.clientY > r.top + el.clientTop + el.clientHeight);
 }
 
 let styled = false;
@@ -240,40 +204,44 @@ function injectStyle() {
     styled = true;
     const style = document.createElement("style");
     style.id = "smoke-docks-style";
+    const glass = (c: string, n: number) => `color-mix(in srgb, ${c} ${n}%, transparent)`;
     style.textContent = `
 .smoke-docks { position: relative; overflow: hidden; min-width: 0; min-height: 0; }
-.smoke-docks > .smoke-docks-center, .smoke-docks > .smoke-dock { position: absolute; box-sizing: border-box; }
-.smoke-dock { display: flex; flex-direction: column; background: ${COLOR_BG}; color: ${COLOR_FG}; font-family: ${FONT_MONO};
-  border: 1px solid ${COLOR_BORDER}; margin: 0; overflow: hidden; }
+.smoke-docks > .smoke-docks-center { position: absolute; inset: 0; }
+.smoke-docks > .smoke-dock { position: absolute; box-sizing: border-box; }
+.smoke-dock { display: flex; flex-direction: column; color: ${COLOR_FG}; font-family: ${FONT_MONO}; margin: 0; overflow: hidden;
+  background: ${glass(COLOR_BG, 82)}; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  border: 1px solid ${COLOR_BORDER}; border-radius: 6px; box-shadow: 0 4px 18px rgba(0, 0, 0, .35); }
+.smoke-dock-active { border-color: ${glass(COLOR_ACCENT, 70)}; }
+.smoke-dock-moving { border-color: ${COLOR_ACCENT}; box-shadow: 0 0 0 1px ${COLOR_ACCENT}, 0 8px 28px rgba(0, 0, 0, .45); }
 .smoke-dock-title { flex: none; height: ${TITLE_HEIGHT - 1}px; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 10px;
-  background: ${COLOR_BG_ELEVATED}; color: ${COLOR_FG_MUTED}; font-size: ${FONT_SIZE_SM}; cursor: grab; user-select: none; }
+  background: ${glass(COLOR_BG_ELEVATED, 85)}; color: ${COLOR_FG_MUTED}; font-size: ${FONT_SIZE_SM}; cursor: grab; user-select: none; }
 .smoke-dock-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: .03em; }
 .smoke-dock-fold { flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 3px; background: none;
   color: inherit; font: inherit; line-height: 1; cursor: pointer; }
 .smoke-dock-fold:hover { background: ${COLOR_BG}; color: ${COLOR_FG}; }
 .smoke-dock-body { flex: 1; min-height: 0; overflow: auto; }
 .smoke-dock-folded .smoke-dock-body { display: none; }
-.smoke-dock-moving { opacity: .5; }
-.smoke-dock-border { position: absolute; z-index: 5; touch-action: none; }
-.smoke-dock-border[data-axis="x"] { cursor: col-resize; }
-.smoke-dock-border[data-axis="y"] { cursor: row-resize; }
-.smoke-dock-border:hover, .smoke-docks-resizing-x .smoke-dock-border:active, .smoke-docks-resizing-y .smoke-dock-border:active {
-  background: ${COLOR_ACCENT}; opacity: .6; }
-.smoke-docks-resizing-x { cursor: col-resize; user-select: none; }
-.smoke-docks-resizing-y { cursor: row-resize; user-select: none; }
-.smoke-dock-handle { position: absolute; z-index: 6; box-sizing: border-box; background: ${COLOR_BG_ELEVATED};
-  border: 1px solid ${COLOR_BORDER}; cursor: col-resize; touch-action: none; }
-.smoke-dock-handle[data-grow="left"] { border-radius: 6px 0 0 6px; border-right: 0; }
-.smoke-dock-handle[data-grow="right"] { border-radius: 0 6px 6px 0; border-left: 0; }
-.smoke-dock-handle::after { content: ""; position: absolute; left: 50%; top: 50%; width: 2px; height: 22px;
-  transform: translate(-50%, -50%); border-left: 2px dotted ${COLOR_FG_MUTED}; }
-.smoke-dock-handle:hover { background: ${COLOR_ACCENT}; }
-.smoke-dock-preview { position: absolute; z-index: 8; box-sizing: border-box; pointer-events: none;
-  background: color-mix(in srgb, ${COLOR_ACCENT} 25%, transparent); border: 2px solid ${COLOR_ACCENT}; display: none; }
+.smoke-docks-dragging { user-select: none; }
+.smoke-docks-dragging .smoke-dock-moving, .smoke-docks-dragging .smoke-dock-moving * { cursor: grabbing; }
+.smoke-dock-grip { position: absolute; z-index: 2; touch-action: none; }
+.smoke-dock-grip-n, .smoke-dock-grip-s { left: 8px; right: 8px; height: 5px; cursor: ns-resize; }
+.smoke-dock-grip-n { top: 0; } .smoke-dock-grip-s { bottom: 0; }
+.smoke-dock-grip-w, .smoke-dock-grip-e { top: 8px; bottom: 8px; width: 5px; cursor: ew-resize; }
+.smoke-dock-grip-w { left: 0; } .smoke-dock-grip-e { right: 0; }
+.smoke-dock-grip-nw, .smoke-dock-grip-ne, .smoke-dock-grip-sw, .smoke-dock-grip-se { width: 10px; height: 10px; }
+.smoke-dock-grip-nw { left: 0; top: 0; cursor: nwse-resize; } .smoke-dock-grip-se { right: 0; bottom: 0; cursor: nwse-resize; }
+.smoke-dock-grip-ne { right: 0; top: 0; cursor: nesw-resize; } .smoke-dock-grip-sw { left: 0; bottom: 0; cursor: nesw-resize; }
+.smoke-dock-folded .smoke-dock-grip-n, .smoke-dock-folded .smoke-dock-grip-s, .smoke-dock-folded .smoke-dock-grip-nw,
+.smoke-dock-folded .smoke-dock-grip-ne, .smoke-dock-folded .smoke-dock-grip-sw, .smoke-dock-folded .smoke-dock-grip-se { display: none; }
+.smoke-dock-guide { position: absolute; z-index: 1000; display: none; pointer-events: none; background: ${COLOR_ACCENT}; opacity: .8; }
+.smoke-dock-guide-x { top: 0; bottom: 0; width: 1px; margin-left: -.5px; }
+.smoke-dock-guide-y { left: 0; right: 0; height: 1px; margin-top: -.5px; }
 .smoke-docks-stacked { display: flex; flex-direction: column; overflow: auto; }
-.smoke-docks-stacked > .smoke-docks-center { position: relative; flex: none; height: var(--smoke-docks-center-height, 55vh); }
-.smoke-docks-stacked > .smoke-dock { position: relative; flex: none; }
+.smoke-docks-stacked > .smoke-docks-center { position: relative; inset: auto; flex: none; height: var(--smoke-docks-center-height, 55vh); }
+.smoke-docks-stacked > .smoke-dock { position: relative; flex: none; border-radius: 0; box-shadow: none; backdrop-filter: none; }
 .smoke-docks-stacked .smoke-dock-title { cursor: pointer; }
+.smoke-docks-stacked .smoke-dock-grip { display: none; }
 `;
     document.head.append(style);
 }

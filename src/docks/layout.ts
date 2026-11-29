@@ -1,66 +1,41 @@
 import { Signal } from "@n3rdw1z4rd/smoke-ui";
-import { axisOf, MIN_SIZE, moveDock, validate, type DockState, type DropTarget, type Edge, type Solved } from "./solve";
-
-/** a dock as an app first lays it out (`size` defaults to 240, `anchor` to a host edge) */
-export interface DockSpec {
-    id: string,
-    edge: Edge,
-    anchor?: string | null,
-    size?: number,
-    collapsed?: boolean,
-}
+import { fromSpec, validate, type DockSpec, type DockState } from "./windows";
 
 /**
- * Where an app's docks are: their anchors, sizes and which are collapsed (a signal: `state`),
- * kept in this browser under `storageKey` (null: not kept). A kept layout that doesn't fit the
- * docks there are (one added or taken away since) gives way to the defaults.
+ * Where an app's dock windows are: their places, sizes, snaps and which are rolled up (a signal:
+ * `state`), kept in this browser under `storageKey` (null: not kept). A kept layout that doesn't
+ * fit the windows there are (one added or taken away since) gives way to the defaults.
  */
 export class DockLayout {
     readonly state: Signal<DockState[]>;
     private readonly defaults: DockState[];
     private readonly storageKey: string | null;
+    private saveTimer?: ReturnType<typeof setTimeout>;
 
     constructor(storageKey: string | null, defaults: DockSpec[]) {
         this.storageKey = storageKey;
-        this.defaults = defaults.map((d) => ({
-            id: d.id, edge: d.edge, anchor: d.anchor ?? null, size: Math.max(MIN_SIZE, d.size ?? 240), collapsed: d.collapsed ?? false,
-        }));
+        this.defaults = defaults.map(fromSpec);
         const ids = this.defaults.map((d) => d.id);
-        if (!validate(this.defaults, ids)) throw new Error("DockLayout: the default layout doesn't hold together (unknown anchors, or a loop)");
+        if (new Set(ids).size !== ids.length) throw new Error("DockLayout: two windows with the same id");
         this.state = new Signal(this.load(ids) ?? this.defaults);
-        this.state.subscribe((s) => this.save(s));
+        this.state.subscribe(() => this.saveSoon());
+        // (leaving before it's kept: keep it now)
+        if (typeof window !== "undefined") window.addEventListener("pagehide", () => { if (this.saveTimer) this.save(); });
     }
 
-    /** the dock `id`'s state */
+    /** window `id`'s state */
     get(id: string): DockState | undefined {
         return this.state.get().find((d) => d.id === id);
     }
 
-    /** Changes dock `id`'s state. */
-    update(id: string, change: Partial<Pick<DockState, "size" | "collapsed">>): void {
-        this.state.set(this.state.get().map((d) => (d.id === id ? { ...d, ...change } : d)));
-    }
-
-    /** Collapses dock `id`, or opens it again. */
+    /** Rolls window `id` up to its title bar, or down again. */
     toggle(id: string): void {
-        const d = this.get(id);
-        if (d) this.update(id, { collapsed: !d.collapsed });
-    }
-
-    /** Moves dock `id` to `target` (see moveDock); `solved` is the layout as it's shown now. */
-    move(id: string, target: DropTarget, solved: Solved): void {
-        this.state.set(moveDock(this.state.get(), solved, id, target));
+        this.state.set(this.state.get().map((d) => (d.id === id ? { ...d, collapsed: !d.collapsed } : d)));
     }
 
     /** Back to the app's own layout. */
     reset(): void {
         this.state.set(this.defaults.map((d) => ({ ...d })));
-    }
-
-    /** whether dock `id` folds to a handle when collapsed (on a left or right edge) or to its title */
-    foldsToHandle(id: string): boolean {
-        const d = this.get(id);
-        return !!d && axisOf(d.edge) === "x";
     }
 
     private load(ids: string[]): DockState[] | null {
@@ -72,10 +47,19 @@ export class DockLayout {
         }
     }
 
-    private save(state: DockState[]): void {
+    /** (a drag changes the state at every move: kept a moment after it settles) */
+    private saveSoon(): void {
+        if (!this.storageKey) return;
+        clearTimeout(this.saveTimer);
+        this.saveTimer = setTimeout(() => this.save(), 150);
+    }
+
+    private save(): void {
+        clearTimeout(this.saveTimer);
+        this.saveTimer = undefined;
         if (!this.storageKey) return;
         try {
-            localStorage.setItem(this.storageKey, JSON.stringify(state));
+            localStorage.setItem(this.storageKey, JSON.stringify(this.state.get()));
         } catch { /* not kept */ }
     }
 }
