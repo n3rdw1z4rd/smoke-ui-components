@@ -202,6 +202,30 @@ if (await confirmBox("Empty the trash?", "3 documents go for good.", "Empty", "C
 
 `npm run demo` then `/sheets.html` shows them.
 
+## Number fields: scroll and drag
+
+```ts
+import { scrubNumbers } from "@n3rdw1z4rd/smoke-ui-components";
+
+scrubNumbers(); // every <input type="number"> on the page, now and added later
+```
+
+- **Scroll** over a field: up adds a step, down takes one (Shift: 10). Only
+  once the pointer has rested on it a moment (`restMs`, 250), so scrolling a
+  panel past fields doesn't change them.
+- **Drag inside** a field, left or right: the value follows
+  (`pixelsPerStep`, 4 px a step; Shift: 10). A click without dragging still
+  puts the caret in to type.
+- Keeps to each field's `min`, `max` and `step`; sends `input` events as the
+  value changes and `change` after each turn of the wheel and at the end of a
+  drag, as typing does. Skips disabled and read-only fields, fields marked
+  `data-no-scrub`, and touch (a finger drags to scroll the page).
+- `scrubNumbers(panel)` limits it to one element; it returns a function that
+  stops it. `stepValue` is the arithmetic (steps, limits, no floating-point
+  dust), tested on its own.
+
+`npm run demo` then `/numbers.html` has a few to try.
+
 ## License
 
 MIT
