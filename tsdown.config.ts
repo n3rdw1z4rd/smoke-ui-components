@@ -1,10 +1,8 @@
 import { defineConfig } from 'tsdown';
 
 export default defineConfig({
-    // one output file per source module, so dist/ keeps its layout; unlike plain tsc, relative
-    // imports get their .js extensions, so Node can load dist/ too. JSX compiles to
-    // @n3rdw1z4rd/smoke-ui's runtime (tsconfig's jsxImportSource), which stays a peer dependency.
-    entry: ['src/**/*.ts', 'src/**/*.tsx'],
+    // (only a re-export of @n3rdw1z4rd/core/smoke-ui/components now; core stays a peer dependency)
+    entry: ['src/index.ts'],
     format: 'esm',
     unbundle: true,
     platform: 'neutral',
