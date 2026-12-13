@@ -1,44 +1,41 @@
 {
-  "name": "@n3rdw1z4rd/smoke-ui-components",
-  "version": "0.1.7",
-  "description": "Moved into @n3rdw1z4rd/core: this package only re-exports @n3rdw1z4rd/core/smoke-ui/components, so old imports keep working.",
-  "type": "module",
-  "main": "./dist/index.js",
-  "module": "./dist/index.js",
-  "types": "./dist/index.d.ts",
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+    "name": "@n3rdw1z4rd/smoke-ui-components",
+    "version": "0.1.7",
+    "description": "Moved into @n3rdw1z4rd/core: this package only re-exports @n3rdw1z4rd/core/smoke-ui/components, so old imports keep working.",
+    "type": "module",
+    "main": "./dist/index.js",
+    "module": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/index.js"
+        }
+    },
+    "files": [
+        "dist"
+    ],
+    "scripts": {
+        "build": "tsdown",
+        "prepare": "npm run build",
+        "clean": "rm -rf dist"
+    },
+    "keywords": [
+        "smoke-ui",
+        "ui",
+        "components",
+        "theme",
+        "css-variables",
+        "signals"
+    ],
+    "author": "n3rdw1z4rd",
+    "license": "MIT",
+    "peerDependencies": {
+        "@n3rdw1z4rd/core": "^0.27.0"
+    },
+    "devDependencies": {
+        "@n3rdw1z4rd/core": "^0.27.0",
+        "tsdown": "^0.23.7",
+        "typescript": "^6.0.3"
     }
-  },
-  "files": [
-    "dist"
-  ],
-  "scripts": {
-    "build": "tsdown",
-    "prepare": "npm run build",
-    "clean": "rm -rf dist"
-  },
-  "keywords": [
-    "smoke-ui",
-    "ui",
-    "components",
-    "theme",
-    "css-variables",
-    "signals"
-  ],
-  "author": "n3rdw1z4rd",
-  "license": "MIT",
-  "peerDependencies": {
-    "@n3rdw1z4rd/core": "^0.27.0"
-  },
-  "devDependencies": {
-    "@n3rdw1z4rd/core": "^0.27.0",
-    "tsdown": "^0.23.7",
-    "typescript": "^6.0.3"
-  },
-  "allowScripts": {
-    "fsevents@2.3.3": true
-  }
 }
