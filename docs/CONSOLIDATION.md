@@ -7,6 +7,9 @@ Written 2026-12-13, from a scan of every local checkout that depends on `@n3rdw1
 after fetching each remote. Each component below was matched by name, props and a quick look at
 its body, not a full read: confirm each one is generic before moving it.
 
+Updated the same day: nine of the candidates now have a consolidated version in proc-gen's `src/ui`
+(see "Already consolidated" below). Start from those.
+
 ## Ground rules
 
 - **Two phases, and phase 1 is this repo only.** Build the components here, with tests and a demo
@@ -32,6 +35,44 @@ its body, not a full read: confirm each one is generic before moving it.
 (buttons only), `DockHost` / `Dock` / `DockLayout`, `scrubNumbers` / `stepValue` (scroll and drag on
 number fields), `setTheme` and the tokens.
 
+## Already consolidated: proc-gen `src/ui`
+
+[`n3rdw1z4rd/proc-gen`](https://github.com/n3rdw1z4rd/proc-gen), branch `dev`, folder `src/ui`
+(added in commit `b13c62d`; public). For each candidate below, the best version across the apps was
+merged into one component there, written to this package's conventions so it can move in nearly
+as is:
+
+- props take `Signal`s; every color, spacing, radius and font is a token; no CSS classes;
+- built on this package's `Row`, so they line up with `Slider` and `Checkbox`;
+- each file's doc comment names the app versions it came from; `src/ui/README.md` has the table.
+
+Moving one here is mostly a change of imports: `@n3rdw1z4rd/smoke-ui-components` → `../tokens`
+and `./Row`.
+
+| proc-gen file | Candidate | Made from | Notes |
+|---|---|---|---|
+| `Slider.tsx` | 1 | protolife (`format`) | The range stretches to fill its row, so the readout never gets clipped in a narrow panel. Replace this package's `Slider`, keeping its props. |
+| `Choices.tsx` | 2 | voxel-slasher `MoveToggle` (radio pattern), homepage `Seg` (options array) | `{ label?, signal, options: { value, label, title? }[] }`; `radiogroup` of `radio` buttons updated in place; arrows, Home and End; roving `tabindex`. |
+| `Button.tsx` | 3 | protolife | `{ onClick, children, title?, primary?, disabled?: Signal<boolean> }`; `disabled` is set as a property, because JSX attributes can't turn it off. No `Icon` or action bar yet. |
+| `Stat.tsx` | 4 | protolife, with crumbledeep's `color` | `{ label, value: Signal or string or number, color? }`. No status bar yet. |
+| `NumberField.tsx` | 5 | apparatus (also ng) | Commits on Enter or blur, clamps to `min`/`max`, puts back the old value on bad input; sets `min`/`max`/`step` so `scrubNumbers` works on it. |
+| `SeedField.tsx` | 5 | apparatus `SeedInput`, which was wired to its app store | Takes a Signal; adds a random-seed button. |
+| `Toggle.tsx` | 7 | protolife `Toggle`, voxel-crawler `OnOff` | A `role="switch"` button with a sliding knob. Kept separate from `Checkbox`. |
+| `Section.tsx` | 8 | protolife, made collapsible | A `<details>` for use inside `Panel`, like a lil-gui folder; `{ title, open?, children }`. Decide whether `Panel` itself should collapse instead. |
+| `visibility.ts` | 9 | protolife `visibleWhen` | `visibleWhen(signal, display?)` → a `computed` for `style.display`. |
+
+All nine were checked in a browser: rendering in the default theme, the click and keyboard behaviour,
+clamping, seed randomizing, `disabled`, and show/hide. proc-gen's `buffer-geometry` demo uses
+`Slider` and `Toggle` in a `Panel` as a real example.
+
+Also in proc-gen, for candidate 4: `src/common/scene.tsx` has `createPerfOverlay`, a corner readout
+that folds to one line (fps, frame time, draw calls, triangles) and unfolds to a table, remembering
+which in `localStorage`. Its numbers are three.js-specific, but the folding readout itself is
+generic, and could become a component here.
+
+Not covered there yet: `Icon` and the action bar (3), a status bar (4), toast (6), and everything in
+tier 2 from 10 on.
+
 ## Candidates, most duplicated first
 
 Paths are `repo/path:line`, on the repo's default branch unless a branch is named.
@@ -39,25 +80,29 @@ Paths are `repo/path:line`, on the repo's default branch unless a branch is name
 ### Tier 1: built in three or more repos
 
 1. **Slider with a formatted readout.** Add `format?: (v: number) => string` to `Slider`.
+   **Start from:** proc-gen `src/ui/Slider.tsx`.
    - `protolife/src/ui/controls.tsx:15` (`value`, `format`; see the appendix)
    - `crumbledeep/src/ui/hud.tsx:181` (`signal`, `min`, `max`, `step`, `format`)
    - `voxel-crawler/src/ui/hud.tsx:121` (takes a game `Knob` and `help`; extract the generic part)
 
 2. **Segmented choice** (one of N, `Signal<T>`): new `Choices` / `Segmented` component, as radio
    buttons (`role="radio"`, `aria-checked`), keyboard arrows like `Tabs`.
+   **Start from:** proc-gen `src/ui/Choices.tsx`.
    - `voxel-crawler/src/ui/hud.tsx:638` `Choices<T>({ signal, options: [T, label][] })`
    - `voxel-editor/src/ui/Toolbar.tsx:7` `Choice<T>({ signal, value, label, title })` (one button per call)
    - `homepage/src/main.tsx:71` `Seg<T>({ value, options, label })`
    - `voxel-slasher` branch `claude/calvins-update`, `src/ui/Screens.tsx:64` `MoveToggle`
 
-3. **Button, Icon and an action bar.**
+3. **Button, Icon and an action bar.** **Start from:** proc-gen `src/ui/Button.tsx` for the button;
+   `Icon` and the action bar are still to do.
    - `protolife/src/ui/controls.tsx:53` `Button({ onClick, children, title?, primary? })`
    - `apparatus/src/ui/action-bar.tsx:8` `Btn({ label, onClick, children, className, hidden, state })`
      and `ActionBar` (`:20`); the same in `ng` and `particles`
    - `apparatus/src/ui/icons.tsx:22` `Icon({ name })`: SVG paths by name (same in `ng`, `particles`).
      A shared `Icon` needs a way for apps to register their own paths.
 
-4. **Stat / readout and a status bar.**
+4. **Stat / readout and a status bar.** **Start from:** proc-gen `src/ui/Stat.tsx`; see also its
+   folding performance overlay above. The status bar is still to do.
    - `protolife/src/ui/controls.tsx:60` `Stat({ label, value: Signal<string> })`
    - `crumbledeep/src/ui/hud.tsx:32` `Stat({ label, value, color? })`
    - `apparatus/src/main.tsx:27` `Stats`: a `·`-separated line of values (same in `ng`, `particles`)
@@ -66,9 +111,10 @@ Paths are `repo/path:line`, on the repo's default branch unless a branch is name
 
 5. **Number fields.** `NumberField({ label, signal, step?, min?, max? })`, wired to the existing
    `scrubNumbers`; `Vec3Group` could offer fields as well as sliders.
+   **Start from:** proc-gen `src/ui/NumberField.tsx` and `src/ui/SeedField.tsx`.
    - `apparatus/src/ui/controls-dom.tsx:45` `NumberField` (same in `ng`; `particles` has drifted)
-   - `apparatus/src/ui/controls-dom.tsx:11` `SeedInput` (number field + randomize button; also
-     `ng`, `particles/src/ui/controls-dom.tsx:11`)
+   - `apparatus/src/ui/controls-dom.tsx:11` `SeedInput` (a seed field wired to apparatus's store;
+     also `ng`, `particles/src/ui/controls-dom.tsx:11`)
    - `voxel-editor/src/ui/SizeFields.tsx:24` `SizeFields`: integer x/y/z fields, commits on change
 
 6. **Toast.**
@@ -80,12 +126,13 @@ Paths are `repo/path:line`, on the repo's default branch unless a branch is name
 
 7. **Toggle switch.** A `switch` look for `Checkbox` (or a `Toggle`).
    `protolife/src/ui/controls.tsx:42`, `voxel-crawler/src/ui/hud.tsx:629` `OnOff`.
+   **Start from:** proc-gen `src/ui/Toggle.tsx`.
 8. **Collapsible section.** `protolife/src/ui/controls.tsx:8` `Section`. Probably `Panel` with
-   `collapsible` / `open: Signal<boolean>`.
+   `collapsible` / `open: Signal<boolean>`. **Start from:** proc-gen `src/ui/Section.tsx`.
 9. **Show/hide helper.** smoke-ui has no conditional rendering, so apps bind `display`:
    `protolife/src/ui/controls.tsx` `visibleWhen(cond, display)`, voxel-editor's `show(signal)`
    (used in `src/ui/FileMenu.tsx`), and inline `computed(() => ... ? '' : 'none')` in apparatus.
-   Export one helper.
+   Export one helper. **Start from:** proc-gen `src/ui/visibility.ts`.
 10. **Tree / hierarchy list.** Start from voxel-editor branch `object-mode`,
     `src/ui/ScenePanel.tsx` (drag to reorder and re-parent, rename, hide toggles, indent per level),
     the fullest version. Also `apparatus/src/ui/hierarchy.tsx:19` (same in `ng`). Data in, events out:
@@ -112,6 +159,7 @@ Once a release has the components, per repo:
 
 | Repo | smoke-ui now | Replace |
 |---|---|---|
+| proc-gen | ^0.4.1 | `src/ui`: delete each file as its component lands here, and import it from the package |
 | protolife (no remote) | ^0.2.0 | `src/ui/controls.tsx`: all of it |
 | voxel-crawler | ^0.3.3 | `Slider` (generic part), `Choices`, `OnOff`, `PerfLine`, `toast`, touch controls |
 | crumbledeep | ^0.3.3 | `Slider`, `Stat`, toast, `PromptModal`, touch controls |
